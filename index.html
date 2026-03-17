@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pixvault — Feed</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<nav class="navbar">
+  <a href="/" class="nav-logo">TIKUM<span>ASIKS</span></a>
+  <div class="nav-links">
+    <a href="/"           class="nav-link active">🏠 <span>Feed</span></a>
+    <a href="/users.html" class="nav-link">👥 <span>Users</span></a>
+    <a href="/upload.html" class="nav-link" id="nav-upload-link" style="display:none;">📤 <span>Upload</span></a>
+  </div>
+  <div class="nav-user">
+    <div id="nav-guest" class="hidden"><a href="/login.html" class="btn btn-outline btn-sm">Masuk</a></div>
+    <div id="nav-user-section" class="hidden flex items-center gap-2">
+      <a href="/upload.html" class="btn btn-primary btn-sm">+ Upload</a>
+      <a href="/profile.html">
+        <img id="nav-avatar" class="nav-avatar hidden" src="" alt="">
+        <div id="nav-initial" class="nav-initial hidden">?</div>
+      </a>
+      <button class="btn btn-ghost btn-sm" onclick="logout()">Keluar</button>
+    </div>
+  </div>
+</nav>
+
+<div id="toast-container"></div>
+
+<!-- Fullscreen loading saat cek auth -->
+<div id="auth-loading" style="position:fixed;inset:0;background:var(--bg-base);z-index:200;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;">
+  <div class="loading-spinner lg"></div>
+  <p style="color:var(--text-muted);font-size:.84rem;">Memuat...</p>
+</div>
+
+<main class="page-wrapper" id="main-content" style="display:none;">
+  <div class="container">
+
+    <!-- HERO BANNER (diatur admin) -->
+    <div id="hero-section" style="margin-bottom:28px;border-radius:20px;overflow:hidden;position:relative;">
+      <!-- Default gradient banner -->
+      <div id="hero-banner" style="height:200px;background:linear-gradient(135deg,#0d1b2a 0%,#1a1a2e 35%,#16213e 65%,#0f3460 100%);position:relative;overflow:hidden;">
+        <img id="hero-banner-img" src="" alt="Banner" style="display:none;width:100%;height:100%;object-fit:cover;position:absolute;inset:0;">
+        <div style="position:absolute;inset:0;background:radial-gradient(ellipse at 20% 50%,rgba(99,179,237,0.1) 0%,transparent 60%),radial-gradient(ellipse at 80% 20%,rgba(183,148,244,0.07) 0%,transparent 50%);"></div>
+        <div style="position:absolute;bottom:0;left:0;right:0;height:80px;background:linear-gradient(to bottom,transparent,var(--bg-base));"></div>
+      </div>
+      <!-- Logo + site info overlay -->
+      <div style="position:absolute;bottom:0;left:0;right:0;padding:0 24px 20px;display:flex;align-items:flex-end;gap:14px;">
+        <div id="site-logo-wrap" style="width:56px;height:56px;border-radius:50%;background:linear-gradient(135deg,#63b3ed,#4299e1);display:flex;align-items:center;justify-content:center;font-size:1.4rem;border:3px solid var(--bg-base);flex-shrink:0;overflow:hidden;box-shadow:0 4px 16px rgba(0,0,0,0.4);">
+          <img id="site-logo-img" src="" alt="Logo" style="display:none;width:100%;height:100%;object-fit:cover;">
+          <span id="site-logo-icon">🖼</span>
+        </div>
+        <div>
+          <div id="site-name-display" style="font-size:1.4rem;font-weight:800;letter-spacing:-.04em;text-shadow:0 2px 8px rgba(0,0,0,0.5);">Pixvault</div>
+          <div id="site-tagline-display" style="font-size:.8rem;color:rgba(255,255,255,0.6);text-shadow:0 1px 4px rgba(0,0,0,0.5);">Galeri foto komunitas</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="feed-container">
+      <div class="loading-state"><div class="loading-spinner lg"></div><p>Memuat foto...</p></div>
+    </div>
+  </div>
+</main>
+
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+<script src="app.js"></script>
+<script>
+  requireAuth((user, userData) => {
+    document.getElementById("auth-loading").style.display = "none";
+    document.getElementById("main-content").style.display = "";
+    updateNavbar(user, userData);
+    document.getElementById("nav-upload-link").removeAttribute("style");
+    loadBranding();
+    loadFeed(user);
+  });
+
+  async function loadBranding() {
+    try {
+      const b = await (await fetch("/branding")).json();
+
+      // Banner
+      if (b.banner) {
+        const img = document.getElementById("hero-banner-img");
+        img.src = b.banner; img.style.display = "block";
+      }
+
+      // Logo
+      if (b.logo) {
+        document.getElementById("site-logo-img").src = b.logo;
+        document.getElementById("site-logo-img").style.display = "block";
+        document.getElementById("site-logo-icon").style.display = "none";
+      }
+
+      // Nama & tagline
+      if (b.siteName)    document.getElementById("site-name-display").textContent    = b.siteName;
+      if (b.siteTagline) document.getElementById("site-tagline-display").textContent = b.siteTagline;
+
+      // Update title & navbar logo teks
+      if (b.siteName) {
+        document.title = b.siteName + " — Feed";
+        const logo = document.querySelector(".nav-logo");
+        if (logo) logo.innerHTML = escapeHtml(b.siteName);
+      }
+    } catch { /* pakai default */ }
+  }
+
+  async function loadFeed(user) {
+    try {
+      const res   = await fetch("/posts");
+      const posts = await res.json();
+      const el    = document.getElementById("feed-container");
+
+      if (!posts.length) {
+        el.innerHTML = `<div class="empty-state">
+          <div class="empty-icon">📷</div>
+          <div class="empty-title">Belum ada foto</div>
+          <div class="empty-desc">Jadilah yang pertama mengupload!</div>
+          <a href="/upload.html" class="btn btn-primary mt-4">Upload Foto</a>
+        </div>`;
+        return;
+      }
+      el.innerHTML = `<div class="feed-grid">${posts.map(p => renderPostCard(p, user)).join("")}</div>`;
+    } catch {
+      document.getElementById("feed-container").innerHTML = `<div class="empty-state"><div class="empty-icon">⚠️</div><div class="empty-title">Gagal memuat</div></div>`;
+    }
+  }
+</script>
+</body>
+</html>
